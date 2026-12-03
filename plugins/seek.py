@@ -1,0 +1,59 @@
+# Copyright (c) 2025 zombiemousX1025
+# Licensed under the MIT License.
+# This file is part of AnonXMusic
+
+
+from pyrogram import filters, types, enums
+
+from zombie import anon, app, db, lang, queue
+from zombie.helpers import can_manage_vc
+
+
+@app.on_message(filters.command(["seek", "seekback", "مرر", "تقديم", "رجع"], "") & (filters.group | filters.channel) & ~app.bl_users, group=54887740)
+@lang.language()
+@can_manage_vc
+async def _seek(_, m: types.Message):
+    if len(m.command) < 2:
+        return await m.reply_text(m.lang["play_seek_usage"].format(m.command[0]))
+
+    try:
+        to_seek = int(m.command[1])
+    except ValueError:
+        return await m.reply_text(m.lang["play_seek_usage"].format(m.command[0]))
+    if to_seek < 10:
+        return await m.reply_text(m.lang["play_seek_min"])
+
+    if not await db.get_call(m.chat.id):
+        return await m.reply_text(m.lang["not_playing"])
+
+    if not await db.playing(m.chat.id):
+        return await m.reply_text(m.lang["play_already_paused"])
+
+    media = queue.get_current(m.chat.id)
+    if not media.duration_sec:
+        return await m.reply_text(m.lang["play_seek_no_dur"])
+
+    sent = await m.reply_text(m.lang["play_seeking"])
+    if m.command[0] in ["seekback", "رجع"]:
+        stype = m.lang["backward"]
+        start_from = media.time - to_seek
+        if start_from < 1:
+            start_from = 1
+    else:
+        stype = m.lang["forward"]
+        start_from = media.time + to_seek
+        if start_from + 10 > media.duration_sec:
+            start_from = media.duration_sec - 5
+
+    await anon.play_media(m.chat.id, sent, media, start_from)
+    media.time = start_from
+    try:
+        mention = m.from_user.mention
+    except Exception:
+        if m.chat.type == enums.ChatType.CHANNEL:
+            mention = f'<a href="https://t.me/{m.chat.username}">{m.chat.title}</a>' if m.chat.username else m.chat.title
+        else:
+            mention = "Unknown"
+    await sent.edit_text(
+        m.lang["play_seeked"].format(stype, start_from, mention)
+    )
